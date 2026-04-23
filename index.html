@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>Abyssal Bioluminescence</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🪼</text></svg>">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#020810;font-family:'SF Mono','Fira Code','Consolas',monospace;-webkit-font-smoothing:antialiased}
+#canvas-container{position:fixed;inset:0}
+canvas{display:block;width:100%;height:100%}
+
+/* Scanlines overlay */
+#scanlines{position:fixed;inset:0;pointer-events:none;z-index:1;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.03) 2px,rgba(0,0,0,0.03) 4px)}
+
+/* Vignette overlay */
+#vignette{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 50%,rgba(2,8,16,0.7) 100%)}
+
+/* HUD */
+#hud{position:fixed;top:16px;left:16px;z-index:10;font-size:11px;color:rgba(140,180,200,0.7);line-height:1.8;pointer-events:none;opacity:1;transition:opacity 0.3s cubic-bezier(0.2,0,0,1)}
+#hud h1{font-size:13px;font-weight:400;color:rgba(140,200,210,0.9);letter-spacing:0.1em;margin-bottom:4px;text-transform:uppercase}
+#hud .line{display:flex;align-items:center;gap:6px}
+#hud .led{width:5px;height:5px;border-radius:50%;display:inline-block}
+.led-green{background:#2aeea0;box-shadow:0 0 4px #2aeea0;animation:pulse 3s ease-in-out infinite}
+.led-amber{background:#e0a030;box-shadow:0 0 4px #e0a030;animation:pulse 1.5s ease-in-out infinite}
+.led-cyan{background:#40c8e0;box-shadow:0 0 4px #40c8e0;animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:0.5}50%{opacity:1}}
+
+/* Depth indicator */
+#depth-bar{position:fixed;right:16px;top:50%;transform:translateY(-50%);z-index:10;width:2px;height:120px;background:rgba(140,180,200,0.1);border-radius:1px}
+#depth-bar .fill{position:absolute;bottom:0;width:100%;background:linear-gradient(to top,#2aeea0,#40c8e0);border-radius:1px;transition:height 1s cubic-bezier(0.2,0,0,1)}
+#depth-label{position:fixed;right:24px;top:calc(50% + 70px);z-index:10;font-size:9px;color:rgba(140,180,200,0.4);letter-spacing:0.1em}
+
+/* Instruction overlay */
+#overlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(2,8,16,0.92);backdrop-filter:blur(8px);opacity:1;transition:opacity 1.2s cubic-bezier(0.2,0,0,1)}
+#overlay.hidden{opacity:0;pointer-events:none}
+#overlay .title{font-size:clamp(20px,4vw,36px);font-weight:300;color:rgba(140,210,220,0.95);letter-spacing:0.15em;text-transform:uppercase;margin-bottom:8px}
+#overlay .subtitle{font-size:clamp(11px,2vw,13px);color:rgba(100,160,180,0.6);letter-spacing:0.05em;margin-bottom:32px}
+#overlay .prompt{font-size:clamp(12px,1.5vw,14px);color:rgba(140,190,200,0.7);animation:cursor-blink 1.5s step-end infinite}
+@keyframes cursor-blink{0%,100%{opacity:1}50%{opacity:0.3}}
+#overlay .species{position:absolute;display:flex;gap:32px;bottom:60px}
+#overlay .species .card{text-align:center;font-size:10px;color:rgba(100,160,180,0.5);max-width:80px}
+#overlay .species .card .dot{width:8px;height:8px;border-radius:50%;margin:0 auto 6px}
+
+/* Mobile touch controls */
+#mobile-controls{display:none;position:fixed;inset:0;z-index:15;pointer-events:none}
+#mobile-controls .dpad{position:absolute;bottom:20px;left:20px;display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:2px;pointer-events:auto}
+#mobile-controls .dpad button{width:48px;height:48px;border:1px solid rgba(140,180,200,0.2);background:rgba(2,8,16,0.6);color:rgba(140,180,200,0.6);font-size:16px;border-radius:6px;touch-action:none;-webkit-tap-highlight-color:transparent}
+#mobile-controls .dpad button:active{background:rgba(140,180,200,0.15);transform:scale(0.95)}
+#mobile-controls .dpad .empty{border:none;background:transparent}
+#mobile-controls .action-btn{position:absolute;bottom:80px;right:20px;width:64px;height:64px;border-radius:50%;border:1px solid rgba(140,180,200,0.3);background:rgba(2,8,16,0.6);color:rgba(140,200,210,0.7);font-size:10px;letter-spacing:0.05em;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
+#mobile-controls .action-btn:active{transform:scale(0.95);background:rgba(140,180,200,0.15)}
+
+@media (max-width:600px){
+  #hud{top:10px;left:10px;font-size:9px;line-height:1.6}
+  #hud h1{font-size:11px}
+  #depth-label{right:18px;font-size:8px}
+  #mobile-controls{display:block}
+}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important}
+}
+</style>
+</head>
+<body>
+
+<div id="canvas-container">
+  <canvas id="canvas"></canvas>
+</div>
+<div id="scanlines"></div>
+<div id="vignette"></div>
+
+<div id="hud">
+  <h1><span class="led led-cyan"></span> Abyssal Survey</h1>
+  <div class="line"><span class="led led-green"></span> Depth: <span id="hud-depth">3,200m</span></div>
+  <div class="line"><span class="led led-amber"></span> Organisms: <span id="hud-count">0</span></div>
+  <div class="line">Flashes/min: <span id="hud-flash-rate">0</span></div>
+  <div class="line">Temp: <span id="hud-temp">2.1°C</span></div>
+</div>
+
+<div id="depth-bar"><div class="fill" style="height:65%" id="depth-fill"></div></div>
+<div id="depth-label">ABYSSAL ZONE</div>
+
+<div id="overlay">
+  <div class="title">Abyssal Bioluminescence</div>
+  <div class="subtitle">Deep sea organisms at 3,200m — disrupt the water to trigger flashes</div>
+  <div class="prompt">click or touch to dive ▓</div>
+  <div class="species">
+    <div class="card"><div class="dot" style="background:#40e0d0;box-shadow:0 0 6px #40e0d0"></div>Siphonophore</div>
+    <div class="card"><div class="dot" style="background:#80c0ff;box-shadow:0 0 6px #80c0ff"></div>Dinoflagellate</div>
+    <div class="card"><div class="dot" style="background:#e080d0;box-shadow:0 0 6px #e080d0"></div>Ctenophore</div>
+    <div class="card"><div class="dot" style="background:#ffd060;box-shadow:0 0 6px #ffd060"></div>Vampire Squid</div>
+  </div>
+</div>
+
+<div id="mobile-controls">
+  <div class="dpad">
+    <div class="empty"></div>
+    <button id="mb-up" aria-label="Move up">↑</button>
+    <div class="empty"></div>
+    <button id="mb-left" aria-label="Move left">←</button>
+    <div class="empty"></div>
+    <button id="mb-right" aria-label="Move right">→</button>
+    <div class="empty"></div>
+    <button id="mb-down" aria-label="Move down">↓</button>
+    <div class="empty"></div>
+  </div>
+  <button class="action-btn" id="mb-flash" aria-label="Flash organisms">FLASH</button>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const hudDepth = document.getElementById('hud-depth');
+  const hudCount = document.getElementById('hud-count');
+  const hudFlash = document.getElementById('hud-flash-rate');
+  const hudTemp = document.getElementById('hud-temp');
+  const depthFill = document.getElementById('depth-fill');
+
+  let W = 0, H = 0, dpr = 1;
+  let started = false;
+  let depthMeters = 3200;
+  let mouseX = -9999, mouseY = -9999;
+  let mobileInputs = { x: 0, y: 0, flash: false };
+  let lastTime = 0;
+  let flashCount = 0;
+  let flashRateBuffer = [];
+
+  // Seeded RNG
+  function seededRand(seed) {
+    let s = seed;
+    return function() {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const container = document.getElementById('canvas-container');
+    W = container.clientWidth;
+    H = container.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Organism types with bioluminescent colors
+  const SPECIES = [
+    { name: 'Siphonophore', colors: ['#40e0d0','#30c8b8','#20a898'], size: 3, flashDuration: 0.8, flashDecay: 1.5 },
+    { name: 'Dinoflagellate', colors: ['#80c0ff','#60a0e0','#4080c0'], size: 1.5, flashDuration: 0.3, flashDecay: 2.5 },
+    { name: 'Ctenophore', colors: ['#e080d0','#c060b0','#a04090'], size: 4, flashDuration: 1.2, flashDecay: 1.2 },
+    { name: 'Vampire Squid', colors: ['#ffd060','#e0b040','#c09020'], size: 5, flashDuration: 1.0, flashDecay: 1.8 },
+    { name: 'Comb Jelly', colors: ['#e0ffd0','#c0e0a0','#a0c080'], size: 6, flashDuration: 1.5, flashDecay: 1.0 },
+    { name: 'Hatchetfish', colors: ['#c0e0e0','#80c0c0','#60a0a0'], size: 2.5, flashDuration: 0.5, flashDecay: 2.0 },
+  ];
+
+  class Organism {
+    constructor(x, y, speciesIdx) {
+      this.x = x;
+      this.y = y;
+      this.speciesIdx = speciesIdx;
+      this.sp = SPECIES[speciesIdx];
+      this.brightness = 0;
+      this.phase = Math.random() * Math.PI * 2; // ambient oscillation
+      this.ambientIntensity = 0.02 + Math.random() * 0.03;
+      this.burstIntensity = 0;
+      this.vx = (Math.random() - 0.5) * 0.15;
+      this.vy = (Math.random() - 0.5) * 0.08;
+      this.wobbleSpeed = 0.3 + Math.random() * 0.5;
+      this.wobbleAmp = 5 + Math.random() * 15;
+      this.baseX = x;
+      this.baseY = y;
+      this.ox = 0;
+      this.radius = this.sp.size;
+      this.trail = [];
+    }
+
+    triggerBurst(intensity) {
+      this.burstIntensity = Math.min(this.burstIntensity + intensity, 1.0);
+      this.burstTime = performance.now();
+      flashCount++;
+      flashRateBuffer.push(performance.now());
+      // Clean old entries
+      const cutoff = performance.now() - 60000;
+      while (flashRateBuffer.length > 0 && flashRateBuffer[0] < cutoff) flashRateBuffer.shift();
+    }
+
+    update(dt, time) {
+      // Drift
+      this.vx += (this.baseX - this.x) * 0.001;
+      this.vy += (this.baseY - this.y) * 0.001;
+      // Damping
+      this.vx *= 0.98;
+      this.vy *= 0.98;
+
+      // Wobble
+      this.ox = Math.sin(time * this.wobbleSpeed + this.phase) * this.wobbleAmp;
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Burst decay
+      if (this.burstIntensity > 0) {
+        this.burstIntensity *= Math.pow(1 - this.sp.flashDecay * dt * 0.5, 1);
+        if (this.burstIntensity < 0.005) this.burstIntensity = 0;
+      }
+
+      // Ambient oscillation
+      this.brightness = this.ambientIntensity * (0.5 + 0.5 * Math.sin(time * 0.8 + this.phase));
+
+      // Keep in bounds (with margin)
+      const margin = 40;
+      if (this.x < -margin) { this.x = -margin; this.vx *= -0.5; }
+      if (this.x > W + margin) { this.x = W + margin; this.vx *= -0.5; }
+      if (this.y < -margin) { this.y = -margin; this.vy *= -0.5; }
+      if (this.y > H + margin) { this.y = H + margin; this.vy *= -0.5; }
+    }
+
+    draw(ctx, time) {
+      const drawX = this.x + this.ox;
+      const drawY = this.y;
+      const totalBright = Math.min(this.brightness + this.burstIntensity, 1.0);
+
+      if (totalBright < 0.005) {
+        // Barely visible dark form
+        ctx.globalAlpha = 0.04;
+        ctx.fillStyle = '#111820';
+        ctx.beginPath();
+        ctx.arc(drawX, drawY, this.radius * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        return;
+      }
+
+      const color = this.sp.colors[0];
+      const glowColor = this.sp.colors[1] || this.sp.colors[0];
+      const coreColor = this.sp.colors[2] || this.sp.colors[0];
+
+      // Outer glow
+      const glowRadius = this.radius * (3 + totalBright * 8);
+      const grad = ctx.createRadialGradient(drawX, drawY, 0, drawX, drawY, glowRadius);
+      const alpha = totalBright * 0.3;
+      grad.addColorStop(0, color + Math.floor(alpha * 255).toString(16).padStart(2,'0'));
+      grad.addColorStop(0.4, glowColor + Math.floor(alpha * 0.3 * 255).toString(16).padStart(2,'0'));
+      grad.addColorStop(1, 'transparent');
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core
+      ctx.fillStyle = color;
+      ctx.globalAlpha = totalBright * 0.85;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, this.radius * (0.6 + totalBright * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bright center point
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = totalBright * 0.6;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, this.radius * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Species-specific visual patterns
+      if (this.sp.name === 'Siphonophore') {
+        // Chain of small lights trailing
+        this.drawChain(ctx, drawX, drawY, time);
+      } else if (this.sp.name === 'Ctenophore') {
+        // Rainbow comb rows
+        this.drawCombRows(ctx, drawX, drawY, time, totalBright);
+      } else if (this.sp.name === 'Comb Jelly') {
+        // Larger pulsing bell shape
+        this.drawBell(ctx, drawX, drawY, time, totalBright);
+      }
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    }
+
+    drawChain(ctx, cx, cy, time) {
+      const chainLen = 5 + Math.floor(this.burstIntensity * 4);
+      for (let i = 1; i < chainLen; i++) {
+        const bx = cx + Math.sin(time * 0.5 + i * 0.8) * (i * 4);
+        const by = cy + i * 6;
+        const alpha = (1 - i / chainLen) * this.burstIntensity * 0.4;
+        if (alpha < 0.01) continue;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = this.sp.colors[0];
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.arc(bx, by, this.radius * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    drawCombRows(ctx, cx, cy, time, bright) {
+      if (bright < 0.1) return;
+      const hueShift = (time * 60) % 360;
+      for (let i = 0; i < 4; i++) {
+        const angle = (i / 4) * Math.PI * 2 + time * 0.3;
+        const r = this.radius * 1.8;
+        const px = cx + Math.cos(angle) * r;
+        const py = cy + Math.sin(angle) * r;
+        const alpha = bright * 0.3;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = `hsla(${(hueShift + i * 90) % 360}, 60%, 60%, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(px, py, this.radius * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    drawBell(ctx, cx, cy, time, bright) {
+      const pulse = Math.sin(time * 1.5) * 0.1 * bright;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = this.sp.colors[0];
+      ctx.globalAlpha = bright * 0.4;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, this.radius * (2 + pulse) * 1.2, this.radius * (1.5 + pulse), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    distanceTo(px, py) {
+      const dx = (this.x + this.ox) - px;
+      const dy = this.y - py;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+  }
+
+  // Create organisms
+  const organisms = [];
+  const rng = seededRand(42);
+  const NUM_ORGANISMS = 180;
+
+  for (let i = 0; i < NUM_ORGANISMS; i++) {
+    const x = rng() * W + W * 0.1;
+    const y = rng() * H;
+    const speciesIdx = Math.floor(rng() * SPECIES.length);
+    organisms.push(new Organism(x, y, speciesIdx));
+  }
+
+  // Particle snow (marine snow)
+  const particles = [];
+  for (let i = 0; i < 60; i++) {
+    particles.push({
+      x: rng() * W,
+      y: rng() * H,
+      size: 0.5 + rng() * 1.5,
+      speed: 0.1 + rng() * 0.3,
+      drift: (rng() - 0.5) * 0.2,
+      alpha: 0.02 + rng() * 0.05
+    });
+  }
+
+  // Interaction disturbance zone tracking
+  const disturbances = [];
+  let activeDisturbances = 0;
+
+  function disturb(px, py, radius, intensity) {
+    organisms.forEach(org => {
+      const dist = org.distanceTo(px, py);
+      if (dist < radius) {
+        const falloff = 1 - (dist / radius);
+        const force = falloff * intensity;
+        org.triggerBurst(force);
+        // Push away
+        const dx = org.x - px;
+        const dy = org.y - py;
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        org.vx += (dx / d) * force * 8;
+        org.vy += (dy / d) * force * 8;
+      }
+    });
+    // Ripple effect
+    disturbances.push({ x: px, y: py, radius, time: performance.now(), alpha: intensity * 0.15 });
+    if (disturbances.length > 5) disturbances.shift();
+  }
+
+  // Mouse / touch events
+  canvas.addEventListener('mousemove', e => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (started) {
+      disturb(mouseX, mouseY, 80, 0.3);
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouseX = -9999;
+    mouseY = -9999;
+  });
+
+  canvas.addEventListener('mousedown', e => {
+    if (!started) {
+      started = true;
+      overlay.classList.add('hidden');
+    }
+    disturb(e.clientX, e.clientY, 150, 0.8);
+  });
+
+  // Touch events
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (!started) {
+      started = true;
+      overlay.classList.add('hidden');
+    }
+    const t = e.touches[0];
+    disturb(t.clientX, t.clientY, 150, 0.8);
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    disturb(t.clientX, t.clientY, 80, 0.3);
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouseX = -9999;
+    mouseY = -9999;
+  });
+
+  // Mobile D-pad
+  const isMobile = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  if (isMobile) {
+    document.getElementById('mobile-controls').style.display = 'block';
+
+    function bindDpadBtn(id, dx, dy) {
+      const btn = document.getElementById(id);
+      let interval = null;
+      const start = (e) => {
+        e.preventDefault();
+        mobileInputs.x += dx;
+        interval = setInterval(() => { mobileInputs.x += dx; mobileInputs.y += dy; }, 50);
+      };
+      const stop = () => { clearInterval(interval); mobileInputs.x = 0; mobileInputs.y = 0; };
+      btn.addEventListener('touchstart', start, { passive: false });
+      btn.addEventListener('touchend', stop);
+      btn.addEventListener('touchcancel', stop);
+    }
+    bindDpadBtn('mb-up', 0, -1);
+    bindDpadBtn('mb-down', 0, 1);
+    bindDpadBtn('mb-left', -1, 0);
+    bindDpadBtn('mb-right', 1, 0);
+
+    document.getElementById('mb-flash').addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      // Flash all organisms
+      organisms.forEach(org => org.triggerBurst(0.5 + Math.random() * 0.5));
+    }, { passive: false });
+  }
+
+  // Ambient flashing (some organisms flash on their own)
+  setInterval(() => {
+    if (!started) return;
+    const count = 3 + Math.floor(Math.random() * 8);
+    for (let i = 0; i < count; i++) {
+      const org = organisms[Math.floor(rng() * organisms.length)];
+      org.triggerBurst(0.15 + Math.random() * 0.25);
+    }
+  }, 2000);
+
+  function drawDisturbances(ctx) {
+    const now = performance.now();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = disturbances.length - 1; i >= 0; i--) {
+      const d = disturbances[i];
+      const elapsed = (now - d.time) / 1000;
+      if (elapsed > 1) { disturbances.splice(i, 1); continue; }
+      const radius = d.radius + elapsed * 200;
+      const alpha = d.alpha * (1 - elapsed);
+      ctx.strokeStyle = `rgba(100,200,220,${alpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawMarineSnow(ctx, time) {
+    particles.forEach(p => {
+      p.y += p.speed * (started ? 1 : 0.3);
+      p.x += p.drift + Math.sin(time * 0.5 + p.x * 0.01) * 0.15;
+      if (p.y > H + 10) { p.y = -10; p.x = Math.random() * W; }
+      if (p.x > W + 10) p.x = -10;
+      if (p.x < -10) p.x = W + 10;
+
+      ctx.fillStyle = `rgba(160,190,200,${p.alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawDepthGradient(ctx, time) {
+    // Subtle gradient that shifts slightly over time
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#05101a');
+    grad.addColorStop(0.5, '#020810');
+    grad.addColorStop(1, '#010408');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function updateHUD() {
+    hudCount.textContent = organisms.filter(o => o.burstIntensity > 0.1).length;
+    hudFlash.textContent = flashRateBuffer.length;
+    const temp = (1.8 + Math.sin(performance.now() * 0.0001) * 0.4).toFixed(1);
+    hudTemp.textContent = temp + '°C';
+    const pct = Math.max(0, Math.min(100, 100 - (depthMeters - 1000) / 50));
+    depthFill.style.height = pct + '%';
+  }
+
+  function animate(timestamp) {
+    const dt = lastTime ? Math.min((timestamp - lastTime) / 1000, 0.05) : 0.016;
+    lastTime = timestamp;
+    const time = timestamp / 1000;
+
+    // Clear
+    drawDepthGradient(ctx, time);
+
+    // Marine snow
+    drawMarineSnow(ctx, time);
+
+    // Update organisms
+    organisms.forEach(org => org.update(dt, time));
+
+    // Sort by depth (y) for layering
+    organisms.sort((a, b) => a.y - b.y);
+
+    // Draw organisms
+    organisms.forEach(org => org.draw(ctx, time));
+
+    // Draw disturbances
+    if (started) drawDisturbances(ctx);
+
+    // Handle mobile movement
+    if (mobileInputs.x !== 0 || mobileInputs.y !== 0) {
+      const moveRadius = W * 0.3;
+      const cx = W / 2 + mobileInputs.x * W * 0.4;
+      const cy = H / 2 + mobileInputs.y * H * 0.4;
+      disturb(Math.max(0, Math.min(W, cx)), Math.max(0, Math.min(H, cy)), moveRadius, 0.4);
+    }
+
+    // Ambient organism drift — push organisms near cursor
+    if (started && mouseX > 0) {
+      organisms.forEach(org => {
+        const dist = org.distanceTo(mouseX, mouseY);
+        if (dist < 120 && dist > 10) {
+          const push = (120 - dist) / 120 * 0.02;
+          const angle = Math.atan2(org.y - mouseY, org.x + org.ox - mouseX);
+          org.vx += Math.cos(angle) * push;
+          org.vy += Math.sin(angle) * push;
+        }
+      });
+    }
+
+    // Update HUD every ~30 frames
+    if (Math.floor(time * 60) % 30 === 0) updateHUD();
+
+    requestAnimationFrame(animate);
+  }
+
+  requestAnimationFrame(animate);
+
+  // Keyboard accessibility
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      if (!started) {
+        started = true;
+        overlay.classList.add('hidden');
+      }
+    }
+  });
+})();
+</script>
+
+</body>
+</html>
